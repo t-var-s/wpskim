@@ -15,3 +15,7 @@ targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-da
 tap = "t-var-s/homebrew-tap"
 # Publish jobs to run in CI
 publish-jobs = ["homebrew"]
+# Run the CI workflow before building, so a tag cannot ship untested code
+plan-jobs = ["./ci"]
+# dist 0.34 writes "$/" instead of "./" in the path to ci.yml, so that line is fixed by hand in release.yml
+allow-dirty = ["ci"]
