@@ -8,10 +8,8 @@ use std::time::Duration;
 use crate::files;
 
 const PER_PAGE: u64 = 100;
-// pause between page requests with --all, to stay clear of rate limits
-const PAGE_PAUSE: Duration = Duration::from_millis(500);
-// wait before the single retry of a rate limited request, unless the site asks for another
-const RETRY_PAUSE: Duration = Duration::from_secs(30);
+const PAUSE_BETWEEN_PAGES: Duration = Duration::from_millis(500);
+const DEFAULT_RETRY_PAUSE: Duration = Duration::from_secs(30);
 const MAX_RETRY_PAUSE: Duration = Duration::from_secs(120);
 
 #[derive(Debug)]
@@ -45,12 +43,10 @@ impl fmt::Display for WPError {
 pub struct Fetched<T> {
     // whatever was retrieved, even when a later request failed
     pub data: T,
-    // lines for standard error about items that were left unfetched
     pub notices: Vec<String>,
     pub error: Option<WPError>,
 }
 
-// what happens while requesting, for whoever shows it to the user
 pub enum Report<'a> {
     Step(&'a str),
     Warning(&'a str),
@@ -68,17 +64,16 @@ pub fn looks_like_records(text: &str) -> bool {
     text.starts_with('[') || text.ends_with(']')
 }
 
-// how long to wait before retrying a rate limited request, from its Retry-After header
 // None when the site asks for longer than is worth waiting
 pub fn retry_wait(retry_after: Option<&str>) -> Option<Duration> {
     match retry_after.and_then(|value| value.trim().parse::<u64>().ok()) {
         Some(seconds) if seconds > MAX_RETRY_PAUSE.as_secs() => None,
         Some(seconds) => Some(Duration::from_secs(seconds.max(1))),
-        None => Some(RETRY_PAUSE),
+        None => Some(DEFAULT_RETRY_PAUSE),
     }
 }
 
-// joins raw JSON lists as text, which keeps the escaping that extraction relies on
+// joins JSON lists as text, so that a page does not have to be strict JSON to be kept
 pub fn merge_lists(pages: &[String]) -> String {
     if pages.len() < 2 {
         return pages.concat();
@@ -166,7 +161,6 @@ impl WPClient {
             total_pages,
         })
     }
-    // requests the first page of a collection and, with --all, the pages that follow it
     fn fetch_collection(
         &self,
         name: &str,
@@ -191,7 +185,7 @@ impl WPClient {
             Some(total_pages) if total_pages > 1 && self.all_pages => {
                 for page in 2..=total_pages {
                     report(Report::Step(&format!("{name} {page}/{total_pages}")));
-                    thread::sleep(PAGE_PAUSE);
+                    thread::sleep(PAUSE_BETWEEN_PAGES);
                     match self.fetch(&format!("{url}&page={page}"), report) {
                         Ok(next) => collection.data.push(next.text),
                         Err(e) => {
@@ -210,7 +204,6 @@ impl WPClient {
                     "{name}: {PER_PAGE} of {total} fetched, use --all for the rest"
                 ));
             }
-            // --all depends on the X-WP-TotalPages header, so without it nothing more is requested
             None if self.all_pages => collection.notices.push(format!(
                 "{name}: the site did not report a total, so only the first page (up to {PER_PAGE}) was fetched"
             )),

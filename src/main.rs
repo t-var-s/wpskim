@@ -22,7 +22,6 @@ fn main() {
     let wpjson = WPClient::new(base_url.clone(), download_requests, options.all);
     let wants_records = [Links, Emails, All].contains(&options.output);
     let wants_documents = [Documents, All].contains(&options.output);
-    // progress goes to stderr, and only to a terminal, so stdout stays clean for pipes
     let loading = stderr().is_terminal().then(|| {
         let loading = Loading::with_stderr(Spinner::default());
         loading.text("loading    ");
@@ -44,7 +43,6 @@ fn main() {
         notices.extend(records.notices);
         error = records.error;
     }
-    // a failed request ends the run, so nothing more is requested after one
     if wants_documents && error.is_none() {
         let documents = wpjson.get_documents_list(&report);
         documents_list = documents.data;
@@ -57,7 +55,6 @@ fn main() {
     for notice in notices {
         eprintln!("{notice}");
     }
-    // whatever was retrieved is still printed when a later request failed
     let extract = Extract::new(json_text, base_url.clone());
     if [Links, All].contains(&options.output) {
         let url_list = extract.url_list();

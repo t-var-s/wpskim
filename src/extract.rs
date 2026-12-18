@@ -7,9 +7,7 @@ const ASSET_ENDINGS: [&str; 11] = [
     "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "ico", "bmp", "css", "js",
 ];
 
-// turns JSON string escapes and HTML entities into the characters they stand for,
-// so that links and e-mails are read as a browser would show them
-fn decode(text: &str) -> String {
+fn unescape_json(text: &str) -> String {
     let escape_regex = Regex::new(r"(?s)\\(u[0-9a-fA-F]{4}|.)").unwrap();
     let unescaped = escape_regex.replace_all(text, |cap: &Captures| {
         let escape = &cap[1];
@@ -26,9 +24,13 @@ fn decode(text: &str) -> String {
         };
         decoded.to_string()
     });
+    unescaped.into_owned()
+}
+
+fn decode_html_entities(text: &str) -> String {
     let entity_regex =
         Regex::new(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|amp|quot|apos|lt|gt|nbsp);").unwrap();
-    let decoded = entity_regex.replace_all(&unescaped, |cap: &Captures| {
+    let decoded = entity_regex.replace_all(text, |cap: &Captures| {
         let entity = &cap[1];
         let decoded = match entity {
             "amp" => Some('&'),
@@ -60,20 +62,18 @@ pub struct Extract {
 impl Extract {
     pub fn new(text: String, excluded_url: String) -> Extract {
         Extract {
-            text: decode(&text),
+            text: decode_html_entities(&unescape_json(&text)),
             excluded_url,
         }
     }
-    // the site's own links, whether they use http or https,
-    // and the copies of its images that Jetpack serves from wp.com
     fn own_urls(&self) -> Vec<String> {
-        let own_url = match self.excluded_url.split_once("://") {
+        let without_scheme = match self.excluded_url.split_once("://") {
             Some((_scheme, rest)) => rest,
             None => return vec![self.excluded_url.clone()],
         };
-        let mut own_urls = vec![format!("://{own_url}")];
-        for server in 0..=3 {
-            own_urls.push(format!("://i{server}.wp.com/{own_url}"));
+        let mut own_urls = vec![format!("://{without_scheme}")];
+        for jetpack_server in 0..=3 {
+            own_urls.push(format!("://i{jetpack_server}.wp.com/{without_scheme}"));
         }
         own_urls
     }
@@ -111,7 +111,6 @@ impl Extract {
             if ASSET_ENDINGS.contains(&cap[1].to_lowercase().as_str()) {
                 continue;
             }
-            // the same address is often written with different capitals
             email_set.insert(cap[0].to_lowercase());
         }
         let mut email_list = Vec::from_iter(email_set.into_iter());

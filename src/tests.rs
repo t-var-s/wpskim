@@ -15,8 +15,7 @@ mod tests {
     const MORE_PAGES: &str = "X-WP-Total: 250\r\nX-WP-TotalPages: 3\r\n";
     const TWO_PAGES: &str = "X-WP-Total: 150\r\nX-WP-TotalPages: 2\r\n";
     const RETRY_SOON: &str = "Retry-After: 1\r\n";
-    // longer than wpskim is willing to wait, so no retry is made
-    const RETRY_MUCH_LATER: &str = "Retry-After: 600\r\n";
+    const RETRY_AFTER_TOO_LONG: &str = "Retry-After: 600\r\n";
     const ONE_PAGE: &str = "X-WP-Total: 1\r\nX-WP-TotalPages: 1\r\n";
 
     // answers one request per reply, in order, as (status line, extra headers, body)
@@ -170,7 +169,7 @@ mod tests {
     }
     #[test]
     fn rate_limit_is_an_error() {
-        let (base_url, requests) = serve(vec![("429 Too Many Requests", RETRY_MUCH_LATER, "[]")]);
+        let (base_url, requests) = serve(vec![("429 Too Many Requests", RETRY_AFTER_TOO_LONG, "[]")]);
         let wpjson = WPClient::new(base_url, false, false);
         match wpjson.get_records_text(&no_progress).error {
             Some(e @ WPError::Status(..)) => assert!(e.to_string().starts_with("Rate limited at ")),
@@ -286,7 +285,7 @@ mod tests {
     fn all_keeps_what_came_before_a_failed_page() {
         let (base_url, requests) = serve(vec![
             ("200 OK", MORE_PAGES, "[{\"id\":1}]"),
-            ("429 Too Many Requests", RETRY_MUCH_LATER, "[]"),
+            ("429 Too Many Requests", RETRY_AFTER_TOO_LONG, "[]"),
         ]);
         let wpjson = WPClient::new(base_url, false, true);
         let records = wpjson.get_records_text(&no_progress);
@@ -298,8 +297,11 @@ mod tests {
             }
             other => panic!("Expected a status error, got {other:?}"),
         }
-        // neither the third page of posts nor the pages collection is requested
-        assert_eq!(requests.lock().unwrap().len(), 2);
+        assert_eq!(
+            requests.lock().unwrap().len(),
+            2,
+            "nothing should be requested after the failed page"
+        );
     }
     #[test]
     fn all_stops_at_the_first_page_without_a_total() {
