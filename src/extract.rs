@@ -111,7 +111,7 @@ impl Extract {
             }
             email_set.insert(cap[0].to_lowercase());
         }
-        let mut email_list = Vec::from_iter(email_set.into_iter());
+        let mut email_list = Vec::from_iter(email_set);
         email_list.sort();
         email_list
     }

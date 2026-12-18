@@ -13,7 +13,7 @@ pub enum Output {
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
-pub struct CLI {
+pub struct Cli {
     #[arg(short, long)]
     pub url: String,
     #[arg(short, long)]
@@ -25,22 +25,22 @@ pub struct CLI {
     pub output: Output,
 }
 
-pub fn options() -> CLI {
+pub fn options() -> Cli {
     let env_args: Vec<String> = env::args().collect();
     if env_args.len() == 2 && env_args[1].contains("http") {
         match Url::parse(&env_args[1]) {
             Ok(_) => {
-                return CLI {
+                return Cli {
                     url: env_args[1].clone(),
                     download: false,
                     all: false,
                     output: Output::All,
                 }
             }
-            Err(_) => return CLI::parse(),
+            Err(_) => return Cli::parse(),
         };
     }
-    let args = CLI::parse();
+    let args = Cli::parse();
     match Url::parse(&args.url) {
         Ok(_) => {}
         Err(_) => {

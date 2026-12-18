@@ -246,7 +246,9 @@ impl WPClient {
             error: None,
         };
         let (source, pages) = match files::load_text(documents_path) {
-            Some(file_json) if file_json.len() > 0 => (documents_path.to_string(), vec![file_json]),
+            Some(file_json) if !file_json.is_empty() => {
+                (documents_path.to_string(), vec![file_json])
+            }
             _ => {
                 let media_url = self.records_endpoint("media");
                 let documents_url = format!("{media_url}&media_type=application");

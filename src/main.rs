@@ -9,11 +9,10 @@ use wpclient::{Report, WPClient};
 mod extract;
 use extract::Extract;
 mod files;
+#[cfg(test)]
 mod test_data;
+#[cfg(test)]
 mod tests;
-
-#[allow(unused_imports)]
-use crate::test_data::*;
 
 fn main() {
     let options = cli::options();
