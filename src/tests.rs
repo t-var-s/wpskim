@@ -76,6 +76,21 @@ mod tests {
         assert_eq!(email_list, ["hosting@wordpress.org"]);
     }
     #[test]
+    fn own_links_are_skipped_whatever_their_scheme() {
+        let text = r#"<a href=\"http:\/\/site.example\/a\"> <a href=\"https:\/\/site.example\/b\">
+            <a href=\"https:\/\/shop.site.example\/c\"> <img src=\"https:\/\/cdn.example\/site.example\/d.png\">"#;
+        for base_url in ["http://site.example", "https://site.example"] {
+            let extract = Extract::new(String::from(text), String::from(base_url));
+            assert_eq!(
+                extract.url_list(),
+                [
+                    "https://cdn.example/site.example/d.png",
+                    "https://shop.site.example/c",
+                ]
+            );
+        }
+    }
+    #[test]
     fn unreachable_url() {
         let base_url = String::from("https://w6pmcxbvbsyekqw6pmcx7jxckk.com");
         let wpjson = WPClient::new(base_url.clone(), false, false);

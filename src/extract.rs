@@ -13,9 +13,14 @@ impl Extract {
     pub fn url_list(&self) -> Vec<String> {
         let mut url_set = HashSet::new();
         let url_regex = Regex::new(r#"(https?:\\/\\/[^ "'{<;]+)"#).expect("failing at regexing");
+        // the site's own links are skipped whether they use http or https
+        let own_url = match self.excluded_url.split_once("://") {
+            Some((_scheme, rest)) => format!("://{rest}"),
+            None => self.excluded_url.clone(),
+        };
         for cap in url_regex.captures_iter(&self.text) {
             let url = cap[1].replace("\\", "");
-            if url.contains(&self.excluded_url) || url == "https://api.w.org/" {
+            if url.contains(&own_url) || url == "https://api.w.org/" {
                 continue;
             }
             url_set.insert(url);
