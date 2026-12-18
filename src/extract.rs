@@ -85,8 +85,7 @@ impl Extract {
         let own_urls = self.own_urls();
         for cap in url_regex.captures_iter(&self.text) {
             let url = cap[1].to_string();
-            if own_urls.iter().any(|own_url| url.contains(own_url)) || url == "https://api.w.org/"
-            {
+            if own_urls.iter().any(|own_url| url.contains(own_url)) || url == "https://api.w.org/" {
                 continue;
             }
             url_set.insert(url);
@@ -105,8 +104,7 @@ impl Extract {
     }
     pub fn email_list(&self) -> Vec<String> {
         let mut email_set = HashSet::new();
-        let email_regex =
-            Regex::new(r"(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.([a-z]{2,})").unwrap();
+        let email_regex = Regex::new(r"(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.([a-z]{2,})").unwrap();
         for cap in email_regex.captures_iter(&self.text) {
             if ASSET_ENDINGS.contains(&cap[1].to_lowercase().as_str()) {
                 continue;

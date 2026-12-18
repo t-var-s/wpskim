@@ -8,7 +8,7 @@ pub enum Output {
     All,
     Emails,
     Links,
-    Documents
+    Documents,
 }
 
 #[derive(Parser, Debug)]

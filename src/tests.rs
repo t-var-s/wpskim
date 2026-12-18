@@ -94,7 +94,10 @@ mod tests {
         let text = r#"<img src=\"https:\/\/i0.wp.com\/site.example\/a.png?resize=300%2C200&#038;ssl=1\">
             <img src=\"https:\/\/i2.wp.com\/site.example\/b.png\"> <img src=\"https:\/\/i0.wp.com\/other.example\/c.png\">"#;
         let extract = Extract::new(String::from(text), String::from("http://site.example"));
-        assert_eq!(extract.url_list(), ["https://i0.wp.com/other.example/c.png"]);
+        assert_eq!(
+            extract.url_list(),
+            ["https://i0.wp.com/other.example/c.png"]
+        );
     }
     #[test]
     fn links_are_read_as_a_browser_shows_them() {
@@ -169,7 +172,8 @@ mod tests {
     }
     #[test]
     fn rate_limit_is_an_error() {
-        let (base_url, requests) = serve(vec![("429 Too Many Requests", RETRY_AFTER_TOO_LONG, "[]")]);
+        let (base_url, requests) =
+            serve(vec![("429 Too Many Requests", RETRY_AFTER_TOO_LONG, "[]")]);
         let wpjson = WPClient::new(base_url, false, false);
         match wpjson.get_records_text(&no_progress).error {
             Some(e @ WPError::Status(..)) => assert!(e.to_string().starts_with("Rate limited at ")),
@@ -238,7 +242,9 @@ mod tests {
     fn records_are_recognised_leniently() {
         assert!(looks_like_records("[]"));
         assert!(looks_like_records("\u{feff}[{\"id\":1}]\n"));
-        assert!(looks_like_records("<b>Notice</b>: something in php\n[{\"id\":1}]"));
+        assert!(looks_like_records(
+            "<b>Notice</b>: something in php\n[{\"id\":1}]"
+        ));
         assert!(!looks_like_records("<!doctype html><html></html>"));
         assert!(!looks_like_records("{\"code\":\"rest_no_route\"}"));
         assert!(!looks_like_records(""));
