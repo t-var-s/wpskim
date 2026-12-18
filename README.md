@@ -11,6 +11,8 @@ A CLI tool that retrieves external links, e-mails and documents from a WordPress
 Outputs an ordered list of links, e-mails and documents found in all visible pages, posts and media of wordpress.org, excluding those links that refer to wordpress.org itself. This list can be piped into other shell commands.
 
 
+Links to the site itself are left out whether they use http or https, and so are the copies of its images that Jetpack serves from wp.com. E-mails are listed in lowercase.
+
 Only results are written to standard output. Progress and error messages go to standard error, and the exit code is non-zero when the site cannot be read, for example when it is not a WordPress site, its REST API is disabled or it is rate limiting requests.
 
 
@@ -19,6 +21,8 @@ Only results are written to standard output. Progress and error messages go to s
 All options can be found by using `wpskim -h`
 
 You can list only links with `wpskim links -u https://wordpress.org`
+
+Only what a list needs is requested, so `wpskim documents -u https://wordpress.org` asks for the documents without requesting posts and pages.
 
 You can download `pages.json`, `posts.json` and `documents.json` files with `wpskim -d -u https://wordpress.org`
 
