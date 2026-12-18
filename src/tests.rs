@@ -1,3 +1,6 @@
+#[path = "../tests/support/mod.rs"]
+mod support;
+
 use crate::test_data::JSON_TEXT;
 use crate::wpclient::{looks_like_records, merge_lists, retry_wait, Report, WPError};
 use crate::Extract;
@@ -5,77 +8,14 @@ use crate::WPClient;
 use reqwest::StatusCode;
 use std::cell::RefCell;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 use std::{env, process};
+use support::*;
 
-const MORE_PAGES: &str = "X-WP-Total: 250\r\nX-WP-TotalPages: 3\r\n";
-const TWO_PAGES: &str = "X-WP-Total: 150\r\nX-WP-TotalPages: 2\r\n";
-const RETRY_SOON: &str = "Retry-After: 1\r\n";
-const RETRY_AFTER_TOO_LONG: &str = "Retry-After: 600\r\n";
-const ONE_PAGE: &str = "X-WP-Total: 1\r\nX-WP-TotalPages: 1\r\n";
-
-// answers one request per reply, in order, as (status line, extra headers, body)
-// and returns its base URL along with the request lines it received
-fn serve(
-    replies: Vec<(&'static str, &'static str, &'static str)>,
-) -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let received = requests.clone();
-    thread::spawn(move || {
-        for (status_line, headers, body) in replies {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0; 1024];
-            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                match stream.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => request.extend_from_slice(&buffer[..n]),
-                }
-            }
-            let request = String::from_utf8_lossy(&request).to_string();
-            let request_line = request.lines().next().unwrap_or("").to_string();
-            received.lock().unwrap().push(request_line);
-            let response = format!(
-                "HTTP/1.1 {status_line}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-        }
-    });
-    (base_url, requests)
-}
 fn serve_once(status_line: &'static str, body: &'static str) -> String {
     serve(vec![(status_line, "", body)]).0
 }
 fn no_progress(_: Report) {}
-
-// a new empty directory for each test that needs one, removed when the test ends
-struct TestDir(PathBuf);
-impl TestDir {
-    fn new() -> TestDir {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("wpskim-test-{}-{id}", process::id()));
-        fs::create_dir_all(&path).unwrap();
-        TestDir(path)
-    }
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 // a client that never reads the posts.json, pages.json or documents.json of the directory the tests run in
 fn client(base_url: String, all_pages: bool) -> WPClient {
@@ -167,10 +107,10 @@ fn only_real_addresses_are_listed_as_emails() {
 }
 #[test]
 fn unreachable_url() {
-    let base_url = String::from("https://w6pmcxbvbsyekqw6pmcx7jxckk.com");
+    let base_url = closed_port_url();
     let wpjson = client(base_url.clone(), false);
     match wpjson.get_records_text(&no_progress).error {
-        None => panic!("No error for non-existing URL"),
+        None => panic!("No error for an unreachable URL"),
         Some(WPError::Request(e)) => {
             match e.url() {
                 Some(s) => {
