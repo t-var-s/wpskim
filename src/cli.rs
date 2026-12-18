@@ -40,7 +40,7 @@ pub fn options() -> CLI {
     match Url::parse(&args.url) {
         Ok(_) => {}
         Err(_) => {
-            println!("Error parsing invalid URL");
+            eprintln!("Error parsing invalid URL");
             exit(1);
         }
     }

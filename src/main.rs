@@ -1,4 +1,5 @@
-use loading::Loading;
+use loading::{Loading, Spinner};
+use std::io::{stderr, IsTerminal};
 use std::process::exit;
 
 mod cli;
@@ -19,25 +20,31 @@ fn main() {
     let base_url = options.url;
     let download_requests = options.download;
     let wpjson = WPClient::new(base_url.clone(), download_requests);
-    let mut _json_text = String::new();
-    let loading = Loading::default();
-    loading.text("loading    ");
-    match wpjson.get_records_text() {
-        Ok(o) => _json_text = o,
+    // progress goes to stderr, and only to a terminal, so stdout stays clean for pipes
+    let loading = stderr().is_terminal().then(|| {
+        let loading = Loading::with_stderr(Spinner::default());
+        loading.text("loading    ");
+        loading
+    });
+    let records_text = wpjson.get_records_text();
+    if let Some(loading) = loading {
+        loading.end();
+    }
+    let json_text = match records_text {
+        Ok(o) => o,
         Err(e) => {
             match e.url() {
                 Some(s) => {
-                    println!("Error connecting to {}", s.to_string());
+                    eprintln!("Error connecting to {}", s);
                 }
                 None => {
-                    println!("Error downloading content");
+                    eprintln!("Error downloading content");
                 }
             };
             exit(1);
         }
-    }
-    loading.end();
-    let extract = Extract::new(_json_text, base_url.clone());
+    };
+    let extract = Extract::new(json_text, base_url.clone());
     if [Links, All].contains(&options.output) {
         let url_list = extract.url_list();
         cli::pipe_list_out(url_list);
