@@ -32,8 +32,6 @@ When a site answers that it is being asked too often, `wpskim` says so on standa
 
 The `--all` option depends on the X-WP-TotalPages header that WordPress sends with its responses. If a site or a proxy in front of it removes that header, only the first 100 of each are retrieved and a message on standard error says so.
 
-Files saved with `-d` hold what was requested at the time, so files saved without `--all` are read as they are, even if you add `--all` later.
-
 
 ## Released Builds
 
