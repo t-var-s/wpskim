@@ -91,6 +91,44 @@ mod tests {
         }
     }
     #[test]
+    fn links_are_read_as_a_browser_shows_them() {
+        let text = r#"<a href=\"https:\/\/a.example\/?x=1&amp;y=2&#038;z=3\">a<\/a>
+            <a href=\"https:\/\/b.example\/caf\u00e9-\u2013-1.png\">b<\/a>
+            see https:\/\/c.example\/page\nand \u201chttps:\/\/d.example\/quoted\u201d
+            and https:\/\/e.example\/more&#8230; or https:\/\/f.example\/last&nbsp;one"#;
+        let extract = Extract::new(String::from(text), String::from("https://site.example"));
+        assert_eq!(
+            extract.url_list(),
+            [
+                "https://a.example/?x=1&y=2&z=3",
+                "https://b.example/café-–-1.png",
+                "https://c.example/page",
+                "https://d.example/quoted",
+                "https://e.example/more",
+                "https://f.example/last",
+            ]
+        );
+    }
+    #[test]
+    fn only_real_addresses_are_listed_as_emails() {
+        let text = r#"<a href=\"mailto:Info@Site.example?subject=Hello\">info@site.example<\/a>.
+            write to\u00a0press@site.example, or to&nbsp;sales@site.example.&nbsp;Or
+            &#104;idden&#x40;site.example
+            https:\/\/www.youtube.com\/@channel https:\/\/social.example\/@user\/
+            https:\/\/www.npmjs.com\/package\/@scope\/name.js
+            https:\/\/photos.example\/98119031@N00\/1 <img src=\"logo@2x.png\">"#;
+        let extract = Extract::new(String::from(text), String::from("https://site.example"));
+        assert_eq!(
+            extract.email_list(),
+            [
+                "hidden@site.example",
+                "info@site.example",
+                "press@site.example",
+                "sales@site.example",
+            ]
+        );
+    }
+    #[test]
     fn unreachable_url() {
         let base_url = String::from("https://w6pmcxbvbsyekqw6pmcx7jxckk.com");
         let wpjson = WPClient::new(base_url.clone(), false, false);
