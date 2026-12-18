@@ -4,11 +4,15 @@ use crate::Extract;
 use crate::WPClient;
 use reqwest::StatusCode;
 use std::cell::RefCell;
+use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use std::{env, process};
 
 const MORE_PAGES: &str = "X-WP-Total: 250\r\nX-WP-TotalPages: 3\r\n";
 const TWO_PAGES: &str = "X-WP-Total: 150\r\nX-WP-TotalPages: 2\r\n";
@@ -52,6 +56,32 @@ fn serve_once(status_line: &'static str, body: &'static str) -> String {
     serve(vec![(status_line, "", body)]).0
 }
 fn no_progress(_: Report) {}
+
+// a new empty directory for each test that needs one, removed when the test ends
+struct TestDir(PathBuf);
+impl TestDir {
+    fn new() -> TestDir {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = env::temp_dir().join(format!("wpskim-test-{}-{id}", process::id()));
+        fs::create_dir_all(&path).unwrap();
+        TestDir(path)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+// a client that never reads the posts.json, pages.json or documents.json of the directory the tests run in
+fn client(base_url: String, all_pages: bool) -> WPClient {
+    let never_created = env::temp_dir().join(format!("wpskim-test-{}-no-files", process::id()));
+    WPClient::new(base_url, false, all_pages).with_files_dir(&never_created)
+}
 
 #[test]
 fn extract() {
@@ -138,7 +168,7 @@ fn only_real_addresses_are_listed_as_emails() {
 #[test]
 fn unreachable_url() {
     let base_url = String::from("https://w6pmcxbvbsyekqw6pmcx7jxckk.com");
-    let wpjson = WPClient::new(base_url.clone(), false, false);
+    let wpjson = client(base_url.clone(), false);
     match wpjson.get_records_text(&no_progress).error {
         None => panic!("No error for non-existing URL"),
         Some(WPError::Request(e)) => {
@@ -157,7 +187,7 @@ fn unreachable_url() {
 #[test]
 fn not_found_is_an_error() {
     let base_url = serve_once("404 Not Found", "<html>nothing here</html>");
-    let wpjson = WPClient::new(base_url.clone(), false, false);
+    let wpjson = client(base_url.clone(), false);
     match wpjson.get_records_text(&no_progress).error {
         Some(e @ WPError::Status(..)) => {
             let message = e.to_string();
@@ -171,7 +201,7 @@ fn not_found_is_an_error() {
 #[test]
 fn rate_limit_is_an_error() {
     let (base_url, requests) = serve(vec![("429 Too Many Requests", RETRY_AFTER_TOO_LONG, "[]")]);
-    let wpjson = WPClient::new(base_url, false, false);
+    let wpjson = client(base_url, false);
     match wpjson.get_records_text(&no_progress).error {
         Some(e @ WPError::Status(..)) => assert!(e.to_string().starts_with("Rate limited at ")),
         other => panic!("Expected a status error, got {other:?}"),
@@ -191,7 +221,7 @@ fn rate_limit_is_retried_once() {
             warnings.borrow_mut().push(warning.to_string());
         }
     };
-    let wpjson = WPClient::new(base_url, false, false);
+    let wpjson = client(base_url, false);
     let records = wpjson.get_records_text(&report);
     assert!(records.error.is_none());
     assert_eq!(records.data, "[{\"id\":1}][{\"id\":9}]");
@@ -209,7 +239,7 @@ fn rate_limit_after_the_retry_is_an_error() {
         ("429 Too Many Requests", RETRY_SOON, "[]"),
         ("429 Too Many Requests", RETRY_SOON, "[]"),
     ]);
-    let wpjson = WPClient::new(base_url, false, false);
+    let wpjson = client(base_url, false);
     match wpjson.get_records_text(&no_progress).error {
         Some(WPError::Status(_, status)) => assert_eq!(status, StatusCode::TOO_MANY_REQUESTS),
         other => panic!("Expected a status error, got {other:?}"),
@@ -229,7 +259,7 @@ fn retry_wait_follows_the_site_within_reason() {
 #[test]
 fn html_page_is_an_error() {
     let base_url = serve_once("200 OK", "<!doctype html><html>a catch-all page</html>");
-    let wpjson = WPClient::new(base_url, false, false);
+    let wpjson = client(base_url, false);
     match wpjson.get_records_text(&no_progress).error {
         Some(e @ WPError::NotRecords(_)) => assert!(e.to_string().contains("not a JSON list")),
         other => panic!("Expected a records error, got {other:?}"),
@@ -252,7 +282,7 @@ fn only_the_first_page_is_requested_by_default() {
         ("200 OK", MORE_PAGES, "[{\"id\":1}]"),
         ("200 OK", ONE_PAGE, "[{\"id\":9}]"),
     ]);
-    let wpjson = WPClient::new(base_url, false, false);
+    let wpjson = client(base_url, false);
     let records = wpjson.get_records_text(&no_progress);
     assert!(records.error.is_none());
     assert_eq!(records.data, "[{\"id\":1}][{\"id\":9}]");
@@ -272,7 +302,7 @@ fn all_follows_the_reported_pages() {
         ("200 OK", TWO_PAGES, "[{\"id\":2}]"),
         ("200 OK", ONE_PAGE, "[{\"id\":9}]"),
     ]);
-    let wpjson = WPClient::new(base_url, false, true);
+    let wpjson = client(base_url, true);
     let records = wpjson.get_records_text(&no_progress);
     assert!(records.error.is_none());
     assert!(records.notices.is_empty());
@@ -290,7 +320,7 @@ fn all_keeps_what_came_before_a_failed_page() {
         ("200 OK", MORE_PAGES, "[{\"id\":1}]"),
         ("429 Too Many Requests", RETRY_AFTER_TOO_LONG, "[]"),
     ]);
-    let wpjson = WPClient::new(base_url, false, true);
+    let wpjson = client(base_url, true);
     let records = wpjson.get_records_text(&no_progress);
     assert_eq!(records.data, "[{\"id\":1}]");
     match records.error {
@@ -312,7 +342,7 @@ fn all_stops_at_the_first_page_without_a_total() {
         ("200 OK", "", "[{\"id\":1}]"),
         ("200 OK", "", "[{\"id\":9}]"),
     ]);
-    let wpjson = WPClient::new(base_url, false, true);
+    let wpjson = client(base_url, true);
     let records = wpjson.get_records_text(&no_progress);
     assert!(records.error.is_none());
     assert_eq!(records.data, "[{\"id\":1}][{\"id\":9}]");
@@ -335,7 +365,7 @@ fn all_collects_documents_from_every_page() {
             "[{\"guid\":{\"rendered\":\"https:\\/\\/a.b\\/first.pdf\"}}]",
         ),
     ]);
-    let wpjson = WPClient::new(base_url, false, true);
+    let wpjson = client(base_url, true);
     let documents = wpjson.get_documents_list(&no_progress);
     assert!(documents.error.is_none());
     assert!(documents.notices.is_empty());
@@ -362,4 +392,31 @@ fn lists_are_merged_as_text() {
     assert_eq!(merge_lists(&[]), "");
     let noisy = [String::from("Notice [1]"), String::from("[2]")];
     assert_eq!(merge_lists(&noisy), "Notice [1][2]");
+}
+#[test]
+fn saved_files_are_read_instead_of_requested() {
+    let dir = TestDir::new();
+    fs::write(dir.path().join("posts.json"), "[{\"id\":5}]").unwrap();
+    let (base_url, requests) = serve(vec![("200 OK", ONE_PAGE, "[{\"id\":9}]")]);
+    let wpjson = WPClient::new(base_url, false, false).with_files_dir(dir.path());
+    let records = wpjson.get_records_text(&no_progress);
+    assert!(records.error.is_none());
+    assert_eq!(records.data, "[{\"id\":5}][{\"id\":9}]");
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("/wp-json/wp/v2/pages?per_page=100 "));
+}
+#[test]
+fn download_saves_each_response_to_its_own_file() {
+    let dir = TestDir::new();
+    let (base_url, _) = serve(vec![
+        ("200 OK", TWO_PAGES, "[{\"id\":1}]"),
+        ("200 OK", TWO_PAGES, "[{\"id\":2}]"),
+        ("200 OK", ONE_PAGE, "[{\"id\":9}]"),
+    ]);
+    let wpjson = WPClient::new(base_url, true, true).with_files_dir(dir.path());
+    assert!(wpjson.get_records_text(&no_progress).error.is_none());
+    let saved = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(saved("posts.json"), "[{\"id\":1},{\"id\":2}]");
+    assert_eq!(saved("pages.json"), "[{\"id\":9}]");
 }

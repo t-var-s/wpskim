@@ -2,6 +2,7 @@ use reqwest::blocking::Client;
 use reqwest::StatusCode;
 use serde_json::Value;
 use std::fmt;
+use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
@@ -113,6 +114,9 @@ pub struct WPClient {
     client: Client,
     download_requests: bool,
     all_pages: bool,
+    // where -d saves pages.json, posts.json and documents.json and where they are read back from,
+    // empty for the current directory
+    files_dir: PathBuf,
 }
 impl WPClient {
     pub fn new(base_url: String, download_requests: bool, all_pages: bool) -> WPClient {
@@ -121,7 +125,13 @@ impl WPClient {
             client: Client::new(),
             download_requests,
             all_pages,
+            files_dir: PathBuf::new(),
         }
+    }
+    #[cfg(test)]
+    pub fn with_files_dir(mut self, dir: &std::path::Path) -> WPClient {
+        self.files_dir = dir.to_path_buf();
+        self
     }
     fn records_endpoint(&self, records: &str) -> String {
         let url = self.base_url.to_owned();
@@ -218,7 +228,7 @@ impl WPClient {
             error: None,
         };
         for name in ["posts", "pages"] {
-            let path = name.to_owned() + ".json";
+            let path = self.files_dir.join(format!("{name}.json"));
             if let Some(file_text) = files::load_text(&path) {
                 records.data += &file_text;
                 continue;
@@ -239,15 +249,15 @@ impl WPClient {
         records
     }
     pub fn get_documents_list(&self, report: &dyn Fn(Report)) -> Fetched<Vec<String>> {
-        let documents_path = "documents.json";
+        let documents_path = self.files_dir.join("documents.json");
         let mut documents = Fetched {
             data: Vec::new(),
             notices: Vec::new(),
             error: None,
         };
-        let (source, pages) = match files::load_text(documents_path) {
+        let (source, pages) = match files::load_text(&documents_path) {
             Some(file_json) if !file_json.is_empty() => {
-                (documents_path.to_string(), vec![file_json])
+                (documents_path.display().to_string(), vec![file_json])
             }
             _ => {
                 let media_url = self.records_endpoint("media");
@@ -256,7 +266,7 @@ impl WPClient {
                 documents.notices = collection.notices;
                 documents.error = collection.error;
                 if self.download_requests && documents.error.is_none() {
-                    files::save_text(documents_path, &merge_lists(&collection.data));
+                    files::save_text(&documents_path, &merge_lists(&collection.data));
                 }
                 (documents_url, collection.data)
             }
