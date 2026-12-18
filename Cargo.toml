@@ -2,6 +2,10 @@
 name = "wpskim"
 version = "0.3.0"
 edition = "2021"
+description = "A CLI tool to retrieve external links, e-mails and documents from WordPress sites"
+license = "AGPL-3.0-only"
+repository = "https://github.com/t-var-s/wpskim"
+homepage = "https://github.com/t-var-s/wpskim"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -12,3 +16,8 @@ regex = "1.7.1"
 reqwest = { version = "0.13.5", features = ["blocking"] }
 loading = "0.4.0"
 serde_json = "1.0"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
