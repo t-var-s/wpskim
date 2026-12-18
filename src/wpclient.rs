@@ -35,7 +35,7 @@ impl WPClient {
             let response_text = self.client.get(&url).send()?.text()?;
             text = text + &response_text;
             if self.download_requests {
-                files::save_text(&path, &text);
+                files::save_text(&path, &response_text);
             }
         }
         return Ok(text);
