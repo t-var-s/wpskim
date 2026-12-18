@@ -33,14 +33,7 @@ fn main() {
     let json_text = match records_text {
         Ok(o) => o,
         Err(e) => {
-            match e.url() {
-                Some(s) => {
-                    eprintln!("Error connecting to {}", s);
-                }
-                None => {
-                    eprintln!("Error downloading content");
-                }
-            };
+            eprintln!("{e}");
             exit(1);
         }
     };
@@ -54,9 +47,12 @@ fn main() {
         cli::pipe_list_out(email_list);
     }
     if [Documents, All].contains(&options.output) {
-        match wpjson.get_documents_list(){
+        match wpjson.get_documents_list() {
             Ok(documents_list) => cli::pipe_list_out(documents_list),
-            Err(_) => ()
+            Err(e) => {
+                eprintln!("{e}");
+                exit(1);
+            }
         }
     }
 }
