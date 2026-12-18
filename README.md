@@ -1,8 +1,6 @@
 # wpskim
 A CLI tool that retrieves external links, e-mails and documents from a WordPress site by gettings its pages, posts and media from its default REST API. 
 
-![wpskim](https://github.com/user-attachments/assets/38d35236-8bae-42a1-a36b-a3dd18b3aa88)
-
 
 ## Basic use example:
 
