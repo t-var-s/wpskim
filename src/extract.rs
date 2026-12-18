@@ -64,13 +64,18 @@ impl Extract {
             excluded_url,
         }
     }
-    // the site's own links, whether they use http or https
+    // the site's own links, whether they use http or https,
+    // and the copies of its images that Jetpack serves from wp.com
     fn own_urls(&self) -> Vec<String> {
         let own_url = match self.excluded_url.split_once("://") {
             Some((_scheme, rest)) => rest,
             None => return vec![self.excluded_url.clone()],
         };
-        vec![format!("://{own_url}")]
+        let mut own_urls = vec![format!("://{own_url}")];
+        for server in 0..=3 {
+            own_urls.push(format!("://i{server}.wp.com/{own_url}"));
+        }
+        own_urls
     }
     pub fn url_list(&self) -> Vec<String> {
         let mut url_set = HashSet::new();

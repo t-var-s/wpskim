@@ -91,6 +91,13 @@ mod tests {
         }
     }
     #[test]
+    fn own_image_copies_on_the_jetpack_cdn_are_skipped() {
+        let text = r#"<img src=\"https:\/\/i0.wp.com\/site.example\/a.png?resize=300%2C200&#038;ssl=1\">
+            <img src=\"https:\/\/i2.wp.com\/site.example\/b.png\"> <img src=\"https:\/\/i0.wp.com\/other.example\/c.png\">"#;
+        let extract = Extract::new(String::from(text), String::from("http://site.example"));
+        assert_eq!(extract.url_list(), ["https://i0.wp.com/other.example/c.png"]);
+    }
+    #[test]
     fn links_are_read_as_a_browser_shows_them() {
         let text = r#"<a href=\"https:\/\/a.example\/?x=1&amp;y=2&#038;z=3\">a<\/a>
             <a href=\"https:\/\/b.example\/caf\u00e9-\u2013-1.png\">b<\/a>
