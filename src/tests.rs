@@ -1,17 +1,22 @@
 #[cfg(test)]
 mod tests {
     use crate::test_data::JSON_TEXT;
-    use crate::wpclient::{looks_like_records, merge_lists, WPError};
+    use crate::wpclient::{looks_like_records, merge_lists, retry_wait, Report, WPError};
     use crate::Extract;
     use crate::WPClient;
     use reqwest::StatusCode;
+    use std::cell::RefCell;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
     use std::thread;
+    use std::time::Duration;
 
     const MORE_PAGES: &str = "X-WP-Total: 250\r\nX-WP-TotalPages: 3\r\n";
     const TWO_PAGES: &str = "X-WP-Total: 150\r\nX-WP-TotalPages: 2\r\n";
+    const RETRY_SOON: &str = "Retry-After: 1\r\n";
+    // longer than wpskim is willing to wait, so no retry is made
+    const RETRY_MUCH_LATER: &str = "Retry-After: 600\r\n";
     const ONE_PAGE: &str = "X-WP-Total: 1\r\nX-WP-TotalPages: 1\r\n";
 
     // answers one request per reply, in order, as (status line, extra headers, body)
@@ -49,7 +54,7 @@ mod tests {
     fn serve_once(status_line: &'static str, body: &'static str) -> String {
         serve(vec![(status_line, "", body)]).0
     }
-    fn no_progress(_: &str) {}
+    fn no_progress(_: Report) {}
 
     #[test]
     fn extract() {
@@ -105,12 +110,61 @@ mod tests {
     }
     #[test]
     fn rate_limit_is_an_error() {
-        let base_url = serve_once("429 Too Many Requests", "[]");
+        let (base_url, requests) = serve(vec![("429 Too Many Requests", RETRY_MUCH_LATER, "[]")]);
         let wpjson = WPClient::new(base_url, false, false);
         match wpjson.get_records_text(&no_progress).error {
             Some(e @ WPError::Status(..)) => assert!(e.to_string().starts_with("Rate limited at ")),
             other => panic!("Expected a status error, got {other:?}"),
         }
+        assert_eq!(requests.lock().unwrap().len(), 1);
+    }
+    #[test]
+    fn rate_limit_is_retried_once() {
+        let (base_url, requests) = serve(vec![
+            ("429 Too Many Requests", RETRY_SOON, "[]"),
+            ("200 OK", ONE_PAGE, "[{\"id\":1}]"),
+            ("200 OK", ONE_PAGE, "[{\"id\":9}]"),
+        ]);
+        let warnings = RefCell::new(Vec::new());
+        let report = |report: Report| {
+            if let Report::Warning(warning) = report {
+                warnings.borrow_mut().push(warning.to_string());
+            }
+        };
+        let wpjson = WPClient::new(base_url, false, false);
+        let records = wpjson.get_records_text(&report);
+        assert!(records.error.is_none());
+        assert_eq!(records.data, "[{\"id\":1}][{\"id\":9}]");
+        let warnings = warnings.borrow();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].starts_with("Rate limited at "));
+        assert!(warnings[0].ends_with("posts?per_page=100, retrying once after 1s"));
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0], requests[1]);
+    }
+    #[test]
+    fn rate_limit_after_the_retry_is_an_error() {
+        let (base_url, requests) = serve(vec![
+            ("429 Too Many Requests", RETRY_SOON, "[]"),
+            ("429 Too Many Requests", RETRY_SOON, "[]"),
+        ]);
+        let wpjson = WPClient::new(base_url, false, false);
+        match wpjson.get_records_text(&no_progress).error {
+            Some(WPError::Status(_, status)) => assert_eq!(status, StatusCode::TOO_MANY_REQUESTS),
+            other => panic!("Expected a status error, got {other:?}"),
+        }
+        assert_eq!(requests.lock().unwrap().len(), 2);
+    }
+    #[test]
+    fn retry_wait_follows_the_site_within_reason() {
+        assert_eq!(retry_wait(None), Some(Duration::from_secs(30)));
+        assert_eq!(retry_wait(Some("5")), Some(Duration::from_secs(5)));
+        assert_eq!(retry_wait(Some("0")), Some(Duration::from_secs(1)));
+        assert_eq!(retry_wait(Some("120")), Some(Duration::from_secs(120)));
+        assert_eq!(retry_wait(Some("600")), None);
+        let date = "Wed, 21 Oct 2026 07:28:00 GMT";
+        assert_eq!(retry_wait(Some(date)), Some(Duration::from_secs(30)));
     }
     #[test]
     fn html_page_is_an_error() {
@@ -172,7 +226,7 @@ mod tests {
     fn all_keeps_what_came_before_a_failed_page() {
         let (base_url, requests) = serve(vec![
             ("200 OK", MORE_PAGES, "[{\"id\":1}]"),
-            ("429 Too Many Requests", "", "[]"),
+            ("429 Too Many Requests", RETRY_MUCH_LATER, "[]"),
         ]);
         let wpjson = WPClient::new(base_url, false, true);
         let records = wpjson.get_records_text(&no_progress);

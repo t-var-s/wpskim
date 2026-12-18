@@ -5,7 +5,7 @@ use std::process::exit;
 mod cli;
 use cli::Output::*;
 mod wpclient;
-use wpclient::WPClient;
+use wpclient::{Report, WPClient};
 mod extract;
 use extract::Extract;
 mod files;
@@ -28,24 +28,25 @@ fn main() {
         loading.text("loading    ");
         loading
     });
-    let progress = |step: &str| {
-        if let Some(loading) = &loading {
-            loading.text(format!("loading {step}    "));
-        }
+    let report = |report: Report| match (report, &loading) {
+        (Report::Step(step), Some(loading)) => loading.text(format!("loading {step}    ")),
+        (Report::Step(_), None) => {}
+        (Report::Warning(warning), Some(loading)) => loading.warn(warning),
+        (Report::Warning(warning), None) => eprintln!("{warning}"),
     };
     let mut notices = Vec::new();
     let mut error = None;
     let mut json_text = String::new();
     let mut documents_list = Vec::new();
     if wants_records {
-        let records = wpjson.get_records_text(&progress);
+        let records = wpjson.get_records_text(&report);
         json_text = records.data;
         notices.extend(records.notices);
         error = records.error;
     }
     // a failed request ends the run, so nothing more is requested after one
     if wants_documents && error.is_none() {
-        let documents = wpjson.get_documents_list(&progress);
+        let documents = wpjson.get_documents_list(&report);
         documents_list = documents.data;
         notices.extend(documents.notices);
         error = documents.error;

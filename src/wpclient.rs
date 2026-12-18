@@ -10,6 +10,9 @@ use crate::files;
 const PER_PAGE: u64 = 100;
 // pause between page requests with --all, to stay clear of rate limits
 const PAGE_PAUSE: Duration = Duration::from_millis(500);
+// wait before the single retry of a rate limited request, unless the site asks for another
+const RETRY_PAUSE: Duration = Duration::from_secs(30);
+const MAX_RETRY_PAUSE: Duration = Duration::from_secs(120);
 
 #[derive(Debug)]
 pub enum WPError {
@@ -47,6 +50,12 @@ pub struct Fetched<T> {
     pub error: Option<WPError>,
 }
 
+// what happens while requesting, for whoever shows it to the user
+pub enum Report<'a> {
+    Step(&'a str),
+    Warning(&'a str),
+}
+
 struct Page {
     text: String,
     total: Option<u64>,
@@ -57,6 +66,16 @@ struct Page {
 pub fn looks_like_records(text: &str) -> bool {
     let text = text.trim().trim_start_matches('\u{feff}');
     text.starts_with('[') || text.ends_with(']')
+}
+
+// how long to wait before retrying a rate limited request, from its Retry-After header
+// None when the site asks for longer than is worth waiting
+pub fn retry_wait(retry_after: Option<&str>) -> Option<Duration> {
+    match retry_after.and_then(|value| value.trim().parse::<u64>().ok()) {
+        Some(seconds) if seconds > MAX_RETRY_PAUSE.as_secs() => None,
+        Some(seconds) => Some(Duration::from_secs(seconds.max(1))),
+        None => Some(RETRY_PAUSE),
+    }
 }
 
 // joins raw JSON lists as text, which keeps the escaping that extraction relies on
@@ -113,8 +132,20 @@ impl WPClient {
         let url = self.base_url.to_owned();
         format!("{url}/wp-json/wp/v2/{records}?per_page={PER_PAGE}")
     }
-    fn fetch(&self, url: &str) -> Result<Page, WPError> {
-        let response = self.client.get(url).send().map_err(WPError::Request)?;
+    fn fetch(&self, url: &str, report: &dyn Fn(Report)) -> Result<Page, WPError> {
+        let mut response = self.client.get(url).send().map_err(WPError::Request)?;
+        if response.status() == StatusCode::TOO_MANY_REQUESTS {
+            let retry_after = response.headers().get("retry-after");
+            let wait = retry_wait(retry_after.and_then(|value| value.to_str().ok()));
+            if let Some(wait) = wait {
+                report(Report::Warning(&format!(
+                    "Rate limited at {url}, retrying once after {}s",
+                    wait.as_secs()
+                )));
+                thread::sleep(wait);
+                response = self.client.get(url).send().map_err(WPError::Request)?;
+            }
+        }
         let status = response.status();
         if !status.is_success() {
             return Err(WPError::Status(url.to_string(), status));
@@ -140,15 +171,15 @@ impl WPClient {
         &self,
         name: &str,
         url: &str,
-        progress: &dyn Fn(&str),
+        report: &dyn Fn(Report),
     ) -> Fetched<Vec<String>> {
         let mut collection = Fetched {
             data: Vec::new(),
             notices: Vec::new(),
             error: None,
         };
-        progress(name);
-        let first = match self.fetch(url) {
+        report(Report::Step(name));
+        let first = match self.fetch(url, report) {
             Ok(page) => page,
             Err(e) => {
                 collection.error = Some(e);
@@ -159,9 +190,9 @@ impl WPClient {
         match first.total_pages {
             Some(total_pages) if total_pages > 1 && self.all_pages => {
                 for page in 2..=total_pages {
-                    progress(&format!("{name} {page}/{total_pages}"));
+                    report(Report::Step(&format!("{name} {page}/{total_pages}")));
                     thread::sleep(PAGE_PAUSE);
-                    match self.fetch(&format!("{url}&page={page}")) {
+                    match self.fetch(&format!("{url}&page={page}"), report) {
                         Ok(next) => collection.data.push(next.text),
                         Err(e) => {
                             collection.error = Some(e);
@@ -187,7 +218,7 @@ impl WPClient {
         }
         collection
     }
-    pub fn get_records_text(&self, progress: &dyn Fn(&str)) -> Fetched<String> {
+    pub fn get_records_text(&self, report: &dyn Fn(Report)) -> Fetched<String> {
         let mut records = Fetched {
             data: String::new(),
             notices: Vec::new(),
@@ -200,7 +231,7 @@ impl WPClient {
                 continue;
             }
             let url = self.records_endpoint(name);
-            let collection = self.fetch_collection(name, &url, progress);
+            let collection = self.fetch_collection(name, &url, report);
             let text = merge_lists(&collection.data);
             records.data += &text;
             records.notices.extend(collection.notices);
@@ -214,7 +245,7 @@ impl WPClient {
         }
         records
     }
-    pub fn get_documents_list(&self, progress: &dyn Fn(&str)) -> Fetched<Vec<String>> {
+    pub fn get_documents_list(&self, report: &dyn Fn(Report)) -> Fetched<Vec<String>> {
         let documents_path = "documents.json";
         let mut documents = Fetched {
             data: Vec::new(),
@@ -226,7 +257,7 @@ impl WPClient {
             _ => {
                 let media_url = self.records_endpoint("media");
                 let documents_url = format!("{media_url}&media_type=application");
-                let collection = self.fetch_collection("documents", &documents_url, progress);
+                let collection = self.fetch_collection("documents", &documents_url, report);
                 documents.notices = collection.notices;
                 documents.error = collection.error;
                 if self.download_requests && documents.error.is_none() {
