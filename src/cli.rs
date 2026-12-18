@@ -18,6 +18,9 @@ pub struct CLI {
     pub url: String,
     #[arg(short, long)]
     pub download: bool,
+    /// Request every page of results instead of only the first 100 of each kind
+    #[arg(short, long)]
+    pub all: bool,
     #[arg(value_enum, default_value_t = Output::All)]
     pub output: Output,
 }
@@ -30,6 +33,7 @@ pub fn options() -> CLI {
                 return CLI {
                     url: env_args[1].clone(),
                     download: false,
+                    all: false,
                     output: Output::All,
                 }
             }

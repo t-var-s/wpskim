@@ -24,6 +24,12 @@ You can download `pages.json`, `posts.json` and `documents.json` files with `wps
 
 If you run `wpskim` in a folder that contains these files, it wll instead read from them instead of making the corresponding requests.  
 
+To keep requests to a minimum, only the first 100 posts, pages and documents are requested, one request for each. When a site has more, a message on standard error says how many. You can get all of them with `wpskim --all -u https://wordpress.org`, which makes one request per 100 items with a short pause between them. If one of those requests fails, what was retrieved until then is still printed and the exit code is non-zero.
+
+The `--all` option depends on the X-WP-TotalPages header that WordPress sends with its responses. If a site or a proxy in front of it removes that header, only the first 100 of each are retrieved and a message on standard error says so.
+
+Files saved with `-d` hold what was requested at the time, so files saved without `--all` are read as they are, even if you add `--all` later.
+
 
 ## Released Builds
 
